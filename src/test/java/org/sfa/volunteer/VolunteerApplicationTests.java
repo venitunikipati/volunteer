@@ -16,15 +16,16 @@ import org.springframework.test.context.TestPropertySource;
 
     // S3 test configuration
     "saayam.s3.buckets.euPrivate=test-private-bucket",
+    "saayam.s3.buckets.usPrivate=test-us-private-bucket",
 
-    // Covering dot format mappings
+    // CORS dot format mappings
     "cors.allowed.origin=https://test-saayam.netlify.app",
     "cors.allowed.methods=GET,POST,PUT,DELETE,OPTIONS",
     "cors.allowed.headers=Authorization,Content-Type",
     "cors.allowed.credentials=true",
     "cors.allow-credentials=true",
 
-    // Covering dash format mappings
+    // CORS dash format mappings
     "cors.allowed-origin=https://test-saayam.netlify.app",
     "cors.allowed-methods=GET,POST,PUT,DELETE,OPTIONS",
     "cors.allowed-headers=Authorization,Content-Type",
