@@ -3,9 +3,17 @@ name: Java CI/CD Pipeline
 
 on:
   push:
-    branches: ["test", "dev", "main"]
+    branches:
+      - test
+      - dev
+      - main
+      - feature/jacoco-coverage
+
   pull_request:
-    branches: ["test", "dev", "main"]
+    branches:
+      - test
+      - dev
+      - main
 
 env:
   APP_NAME: volunteer-app
@@ -22,15 +30,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      # 1. Setup Environment
-      - name: Setup Env
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           java-version: "17"
           distribution: "temurin"
-          cache: "maven"
+          cache: maven
 
-      # Cache SonarQube packages
       - name: Cache SonarQube packages
         uses: actions/cache@v4
         with:
@@ -38,11 +44,11 @@ jobs:
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
 
-      # 2. Build, Run Tests and Enforce JaCoCo Coverage
+      # Build, execute tests and enforce coverage
       - name: Build and Test with JaCoCo
         run: mvn -B clean verify
 
-      # 3. Upload JaCoCo Coverage Report
+      # Upload coverage report
       - name: Upload JaCoCo Coverage Report
         if: always()
         uses: actions/upload-artifact@v4
@@ -51,7 +57,7 @@ jobs:
           path: target/site/jacoco/
           if-no-files-found: ignore
 
-      # 4. SonarQube Scan Integration
+      # SonarQube integration
       - name: SonarQube Scan
         if: success()
         env:
@@ -64,14 +70,14 @@ jobs:
             echo "SonarQube token not found. Skipping scan."
           fi
 
-      # 5. Build Docker Image and Push
+      # Docker build placeholder
       - name: Build Docker Image and Push
         run: |
           echo "Building and pushing Docker image..."
           # docker build -t my-app .
           # docker push my-app
 
-      # Upload compiled JAR archive for deployment
+      # Upload compiled JAR
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -80,21 +86,21 @@ jobs:
 
   deploy:
     needs: build-and-test
-    if: github.event_name == 'push'
+    if: >
+      github.event_name == 'push' &&
+      contains(fromJSON('["test", "dev", "main"]'), github.ref_name)
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Download compiled JAR
       - name: Download Build Artifact
         uses: actions/download-artifact@v4
         with:
           name: compiled-build-archive
           path: target/
 
-      # Extract application version
       - name: Extract version from pom.xml
         id: ver
         shell: bash
@@ -110,7 +116,6 @@ jobs:
           echo "jar_name=${JAR_FILE}" >> "$GITHUB_OUTPUT"
           echo "archive_name=${APP_NAME}-${VERSION_TAG}.jar" >> "$GITHUB_OUTPUT"
 
-      # Configure AWS credentials
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -118,29 +123,22 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_VOLUNTEER }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_VOLUNTEER }}
 
-      # TEST branch deployment
       - name: Deploy to Test Environment
         if: github.ref_name == 'test'
         run: |
-          echo "Deploying application archive to test environment..."
           aws s3 cp "target/${{ steps.ver.outputs.jar_name }}" "s3://${{ env.S3_BUCKET }}/test/archives/${{ steps.ver.outputs.archive_name }}"
 
-      # DEV branch deployment
       - name: Deploy to Dev Environment
         if: github.ref_name == 'dev'
         run: |
-          echo "Deploying application archive to dev environment..."
           aws s3 cp "target/${{ steps.ver.outputs.jar_name }}" "s3://${{ env.S3_BUCKET }}/dev/archives/${{ steps.ver.outputs.archive_name }}"
 
-      # MAIN / PRODUCTION deployment
-      - name: Deploy to Production Environment (AWS S3 staging/prod)
+      - name: Deploy to Production Environment
         if: github.ref_name == 'main'
         run: |
-          echo "Deploying application archive to Production AWS S3..."
           aws s3 cp "target/${{ steps.ver.outputs.jar_name }}" "s3://${{ env.S3_BUCKET }}/prod/archives/${{ env.APP_NAME }}-prod-latest.jar"
 
-      # POST-DEPLOYMENT QA: PLAYWRIGHT
-      - name: Install Node.js for Playwright E2E Tests
+      - name: Install Node.js for Playwright
         uses: actions/setup-node@v4
         with:
           node-version: lts/*
@@ -162,7 +160,6 @@ jobs:
           fi
           echo "Running E2E validation tests against $TARGET_URL"
 
-      # Keep only last 3 versioned archives
       - name: Keep only last 3 versioned archives
         if: github.ref_name == 'dev'
         shell: bash
