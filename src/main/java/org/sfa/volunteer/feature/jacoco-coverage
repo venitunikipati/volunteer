@@ -1,0 +1,620 @@
+
+package org.sfa.volunteer.service.impl;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+
+import org.sfa.volunteer.dto.request.CreateUserRequest;
+import org.sfa.volunteer.dto.request.UpdateOrganizationRequest;
+import org.sfa.volunteer.dto.request.UpdateUserProfileRequest;
+import org.sfa.volunteer.model.*;
+import org.sfa.volunteer.repository.*;
+
+import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class UserServiceImplTest {
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private UserStatusRepository userStatusRepository;
+
+    @Mock
+    private OrganizationRepository organizationRepository;
+
+    @Mock
+    private UserSignOffReasonRepository userSignOffReasonRepository;
+
+    @Mock
+    private UserCategoryRepository userCategoryRepository;
+
+    @Mock
+    private CountryRepository countryRepository;
+
+    @Mock
+    private StateRepository stateRepository;
+
+    @InjectMocks
+    private UserServiceImpl userService;
+
+    private User user;
+    private Country country;
+    private UserStatus userStatus;
+    private UserCategory userCategory;
+
+    @BeforeEach
+    void setUp() {
+        country = Country.builder()
+                .countryId(1)
+                .countryName("United States")
+                .build();
+
+        userStatus = UserStatus.builder()
+                .userStatusId(1L)
+                .userStatus("Active")
+                .build();
+
+        userCategory = UserCategory.builder()
+                .userCategoryId(1)
+                .userCategory("Common User")
+                .build();
+
+        user = User.builder()
+                .id("user-123")
+                .firstName("John")
+                .middleName("A")
+                .lastName("Smith")
+                .fullName("John Smith")
+                .primaryEmailAddress("john@example.com")
+                .primaryPhoneNumber("1234567890")
+                .timeZone("UTC")
+                .country(country)
+                .userStatus(userStatus)
+                .userCategory(userCategory)
+                .addressLine1("123 Main Street")
+                .city("New York")
+                .zipCode("10001")
+                .volunteerStage(2)
+                .lastUpdateDate(ZonedDateTime.now())
+                .build();
+    }
+
+    @Test
+    void createUserSuccessfully() {
+        CreateUserRequest request = CreateUserRequest.builder()
+                .name("John Smith")
+                .email("john@example.com")
+                .phoneNumber("1234567890")
+                .country("United States")
+                .timeZone("America/New_York")
+                .locale("en_US")
+                .build();
+
+        when(userStatusRepository.findById(1)).thenReturn(Optional.of(userStatus));
+        when(userCategoryRepository.findById(1)).thenReturn(Optional.of(userCategory));
+        when(countryRepository.findByCountryName("United States"))
+                .thenReturn(Optional.of(country));
+
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            saved.setId("user-123");
+            return saved;
+        });
+
+        var response = userService.createUser(request);
+
+        assertEquals("John Smith", response.name());
+        assertEquals("john@example.com", response.email());
+        assertEquals("1234567890", response.phoneNumber());
+        assertEquals("America/New_York", response.timeZone());
+        assertEquals("user-123", response.userId());
+        assertEquals("United States", response.countryName());
+
+        verify(userRepository).save(any(User.class));
+    }
+
+    @Test
+    void createUserUsesDefaultTimezoneWhenTimezoneIsBlank() {
+        CreateUserRequest request = CreateUserRequest.builder()
+                .name("John Smith")
+                .email("john@example.com")
+                .phoneNumber("1234567890")
+                .country("United States")
+                .timeZone(" ")
+                .build();
+
+        when(userStatusRepository.findById(1)).thenReturn(Optional.of(userStatus));
+        when(userCategoryRepository.findById(1)).thenReturn(Optional.of(userCategory));
+        when(countryRepository.findByCountryName("United States"))
+                .thenReturn(Optional.of(country));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            saved.setId("user-123");
+            return saved;
+        });
+
+        var response = userService.createUser(request);
+
+        assertEquals("UTC", response.timeZone());
+    }
+
+    @Test
+    void createUserThrowsWhenStatusDoesNotExist() {
+        CreateUserRequest request = CreateUserRequest.builder()
+                .name("John")
+                .email("john@example.com")
+                .phoneNumber("123")
+                .country("United States")
+                .build();
+
+        when(userStatusRepository.findById(1)).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class, () -> userService.createUser(request));
+
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void createUserThrowsWhenCategoryDoesNotExist() {
+        CreateUserRequest request = CreateUserRequest.builder()
+                .name("John")
+                .email("john@example.com")
+                .phoneNumber("123")
+                .country("United States")
+                .build();
+
+        when(userStatusRepository.findById(1)).thenReturn(Optional.of(userStatus));
+        when(userCategoryRepository.findById(1)).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class, () -> userService.createUser(request));
+    }
+
+    @Test
+    void createUserThrowsWhenCountryDoesNotExist() {
+        CreateUserRequest request = CreateUserRequest.builder()
+                .name("John")
+                .email("john@example.com")
+                .phoneNumber("123")
+                .country("Unknown")
+                .build();
+
+        when(userStatusRepository.findById(1)).thenReturn(Optional.of(userStatus));
+        when(userCategoryRepository.findById(1)).thenReturn(Optional.of(userCategory));
+        when(countryRepository.findByCountryName("Unknown")).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class, () -> userService.createUser(request));
+    }
+
+    @Test
+    void updateUserProfileSuccessfully() {
+        UpdateUserProfileRequest request = UpdateUserProfileRequest.builder()
+                .firstName("Jane")
+                .middleName("B")
+                .lastName("Doe")
+                .addressLine1("456 New Street")
+                .addressLine2("Apartment 2")
+                .addressLine3("Building A")
+                .cityName("Boston")
+                .zipCode("02101")
+                .profilePicturePath("profile/image.jpg")
+                .volunteerStage(3)
+                .volunteerUpdateDate(ZonedDateTime.now())
+                .build();
+
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = userService.updateUserProfile("user-123", request);
+
+        assertEquals("Jane", response.firstName());
+        assertEquals("Doe", response.lastName());
+        assertEquals("Boston", response.city());
+        assertEquals("02101", response.zipCode());
+        assertEquals("profile/image.jpg", response.profilePicturePath());
+        assertEquals(3, response.promotionWizardStage());
+    }
+
+    @Test
+    void updateUserProfileThrowsWhenUserDoesNotExist() {
+        when(userRepository.findById("missing")).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class,
+                () -> userService.updateUserProfile("missing",
+                        UpdateUserProfileRequest.builder().build()));
+    }
+
+    @Test
+    void findAllUsersWithPaginationUsesDefaultValues() {
+        when(userRepository.findAll(any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(user), PageRequest.of(0, 10), 1));
+
+        var response = userService.findAllUsersWithPagination(null, null);
+
+        assertEquals(0, response.currentPage());
+        assertEquals(10, response.pageSize());
+        assertEquals(1, response.totalItems());
+        assertEquals(1, response.items().size());
+        assertFalse(response.hasNextPage());
+        assertFalse(response.hasPreviousPage());
+    }
+
+    @Test
+    void findAllUsersWithPaginationUsesProvidedValues() {
+        when(userRepository.findAll(any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(user), PageRequest.of(1, 5), 10));
+
+        var response = userService.findAllUsersWithPagination(1, 5);
+
+        assertEquals(1, response.currentPage());
+        assertEquals(5, response.pageSize());
+        assertEquals(10, response.totalItems());
+    }
+
+    @Test
+    void getUserProfileByIdSuccessfully() {
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+
+        var response = userService.getUserProfileById("user-123");
+
+        assertEquals("user-123", response.id());
+        assertEquals("John", response.firstName());
+        assertEquals("United States", response.countryName());
+        assertEquals("Active", response.userStatus());
+        assertEquals("Common User", response.userCategory());
+    }
+
+    @Test
+    void getUserProfileByIdThrowsWhenUserDoesNotExist() {
+        when(userRepository.findById("missing")).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class,
+                () -> userService.getUserProfileById("missing"));
+    }
+
+    @Test
+    void getWizardStatusSuccessfully() {
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+
+        var response = userService.getWizardStatus("user-123");
+
+        assertEquals("user-123", response.userId());
+        assertEquals(2, response.promotion_wizard_stage());
+    }
+
+    @Test
+    void getAddressStatusReturnsTrueWhenAddressIsComplete() {
+        State state = State.builder().stateName("New York").build();
+        user.setState(state);
+
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+
+        var response = userService.getAddressStatus("user-123");
+
+        assertEquals("user-123", response.userId());
+        assertTrue(response.addressAvailable());
+    }
+
+    @Test
+    void getAddressStatusReturnsFalseWhenAddressIsIncomplete() {
+        user.setAddressLine1(null);
+
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+
+        var response = userService.getAddressStatus("user-123");
+
+        assertFalse(response.addressAvailable());
+    }
+
+    @Test
+    void getUserProfileByEmailSuccessfully() {
+        when(userRepository.findByPrimaryEmailAddress("john@example.com"))
+                .thenReturn(List.of(user));
+
+        var response = userService.getUserProfileByEmail(" john@example.com ");
+
+        assertEquals("user-123", response.id());
+    }
+
+    @Test
+    void getUserProfileByEmailThrowsWhenUserDoesNotExist() {
+        when(userRepository.findByPrimaryEmailAddress("missing@example.com"))
+                .thenReturn(List.of());
+
+        assertThrows(RuntimeException.class,
+                () -> userService.getUserProfileByEmail("missing@example.com"));
+    }
+
+    @Test
+    void getUserIdByEmailSuccessfully() {
+        when(userRepository.findFirstByPrimaryEmailAddressIgnoreCase("john@example.com"))
+                .thenReturn(List.of(user));
+
+        var response = userService.getUserIdByEmail(" john@example.com ");
+
+        assertEquals("user-123", response.user_id());
+    }
+
+    @Test
+    void getUserIdByEmailThrowsWhenUserDoesNotExist() {
+        when(userRepository.findFirstByPrimaryEmailAddressIgnoreCase("missing@example.com"))
+                .thenReturn(List.of());
+
+        assertThrows(RuntimeException.class,
+                () -> userService.getUserIdByEmail("missing@example.com"));
+    }
+
+    @Test
+    void updateUserOrganizationCreatesNewOrganization() {
+        UpdateOrganizationRequest request = UpdateOrganizationRequest.builder()
+                .organizationName("Helping Hands")
+                .organizationType("Nonprofit")
+                .phoneNumber("1234567890")
+                .email("help@example.com")
+                .url("https://example.com")
+                .streetAddress1("123 Main Street")
+                .streetAddress2("Suite 10")
+                .city("Boston")
+                .state("MA")
+                .zipCode("02101")
+                .build();
+
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+        when(organizationRepository.findByUser(user)).thenReturn(Optional.empty());
+        when(organizationRepository.save(any(Organization.class)))
+                .thenAnswer(invocation -> {
+                    Organization organization = invocation.getArgument(0);
+                    organization.setId(1L);
+                    return organization;
+                });
+
+        var response = userService.updateUserOrganization("user-123", request);
+
+        assertEquals("Helping Hands", response.organizationName());
+        assertEquals("Nonprofit", response.organizationType());
+        assertEquals("help@example.com", response.email());
+        assertEquals("Boston", response.city());
+        verify(organizationRepository).save(any(Organization.class));
+    }
+
+    @Test
+    void updateUserOrganizationUpdatesExistingOrganization() {
+        Organization organization = Organization.builder()
+                .id(2L)
+                .user(user)
+                .organizationName("Old Name")
+                .build();
+
+        UpdateOrganizationRequest request = UpdateOrganizationRequest.builder()
+                .organizationName("New Name")
+                .organizationType("Charity")
+                .build();
+
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+        when(organizationRepository.findByUser(user)).thenReturn(Optional.of(organization));
+        when(organizationRepository.save(any(Organization.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = userService.updateUserOrganization("user-123", request);
+
+        assertEquals("New Name", response.organizationName());
+        assertEquals("Charity", response.organizationType());
+    }
+
+    @Test
+    void updateUserOrganizationThrowsWhenUserDoesNotExist() {
+        when(userRepository.findById("missing")).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class,
+                () -> userService.updateUserOrganization("missing",
+                        UpdateOrganizationRequest.builder().build()));
+    }
+
+    @Test
+    void getOrganizationByUserIdSuccessfully() {
+        Organization organization = Organization.builder()
+                .id(1L)
+                .user(user)
+                .organizationName("Helping Hands")
+                .organizationType("Nonprofit")
+                .email("help@example.com")
+                .build();
+
+        when(organizationRepository.findByUserId("user-123"))
+                .thenReturn(Optional.of(organization));
+
+        var response = userService.getOrganizationByUserId("user-123");
+
+        assertEquals(1L, response.id());
+        assertEquals("Helping Hands", response.organizationName());
+        assertEquals("Nonprofit", response.organizationType());
+    }
+
+    @Test
+    void getOrganizationByUserIdThrowsWhenOrganizationDoesNotExist() {
+        when(organizationRepository.findByUserId("missing"))
+                .thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class,
+                () -> userService.getOrganizationByUserId("missing"));
+    }
+
+    @Test
+    void setProfilePicturePathSuccessfully() {
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenReturn(user);
+
+        userService.setProfilePicturePath("user-123", "s3://bucket/profile.jpg");
+
+        assertEquals("s3://bucket/profile.jpg", user.getProfilePicturePath());
+        verify(userRepository).save(user);
+    }
+
+    @Test
+    void setProfilePicturePathThrowsWhenUserDoesNotExist() {
+        when(userRepository.findById("missing")).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class,
+                () -> userService.setProfilePicturePath("missing", "image.jpg"));
+    }
+
+    @Test
+    void getProfilePicturePathReturnsPathWhenPresent() {
+        user.setProfilePicturePath("s3://bucket/profile.jpg");
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+
+        Optional<String> result = userService.getProfilePicturePath("user-123");
+
+        assertTrue(result.isPresent());
+        assertEquals("s3://bucket/profile.jpg", result.get());
+    }
+
+    @Test
+    void getProfilePicturePathReturnsEmptyWhenPathIsNull() {
+        user.setProfilePicturePath(null);
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+
+        assertTrue(userService.getProfilePicturePath("user-123").isEmpty());
+    }
+
+    @Test
+    void getProfilePicturePathReturnsEmptyWhenPathIsBlank() {
+        user.setProfilePicturePath(" ");
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+
+        assertTrue(userService.getProfilePicturePath("user-123").isEmpty());
+    }
+
+    @Test
+    void getProfilePicturePathReturnsEmptyWhenUserDoesNotExist() {
+        when(userRepository.findById("missing")).thenReturn(Optional.empty());
+
+        assertTrue(userService.getProfilePicturePath("missing").isEmpty());
+    }
+
+    @Test
+    void userExistsReturnsTrueWhenUserExists() {
+        when(userRepository.existsById("user-123")).thenReturn(true);
+
+        assertTrue(userService.userExists("user-123"));
+    }
+
+    @Test
+    void userExistsReturnsFalseWhenUserDoesNotExist() {
+        when(userRepository.existsById("missing")).thenReturn(false);
+
+        assertFalse(userService.userExists("missing"));
+    }
+
+    @Test
+    void getUserIdByEmailForAuthReturnsLatestUser() {
+        when(userRepository.findFirstByPrimaryEmailAddressOrderByLastUpdateDateDesc(
+                "john@example.com")).thenReturn(Optional.of(user));
+
+        String result = userService.getUserIdByEmailForAuth("john@example.com");
+
+        assertEquals("user-123", result);
+        verify(userRepository, never())
+                .findFirstByPrimaryEmailAddressOrderByIdDesc(anyString());
+    }
+
+    @Test
+    void getUserIdByEmailForAuthUsesFallbackWhenLatestUserIsMissing() {
+        when(userRepository.findFirstByPrimaryEmailAddressOrderByLastUpdateDateDesc(
+                "john@example.com")).thenReturn(Optional.empty());
+
+        when(userRepository.findFirstByPrimaryEmailAddressOrderByIdDesc(
+                "john@example.com")).thenReturn(Optional.of(user));
+
+        String result = userService.getUserIdByEmailForAuth("john@example.com");
+
+        assertEquals("user-123", result);
+    }
+
+    @Test
+    void getUserIdByEmailForAuthThrowsWhenEmailIsNull() {
+        assertThrows(RuntimeException.class,
+                () -> userService.getUserIdByEmailForAuth(null));
+    }
+
+    @Test
+    void getUserIdByEmailForAuthThrowsWhenEmailIsBlank() {
+        assertThrows(RuntimeException.class,
+                () -> userService.getUserIdByEmailForAuth(" "));
+    }
+
+    @Test
+    void getUserIdByEmailForAuthThrowsWhenNoUserIsFound() {
+        when(userRepository.findFirstByPrimaryEmailAddressOrderByLastUpdateDateDesc(
+                "missing@example.com")).thenReturn(Optional.empty());
+
+        when(userRepository.findFirstByPrimaryEmailAddressOrderByIdDesc(
+                "missing@example.com")).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class,
+                () -> userService.getUserIdByEmailForAuth("missing@example.com"));
+    }
+
+    @Test
+    void signOffUserDeletesUserAndSavesReason() {
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+
+        var response = userService.signOffUser("user-123", "No longer needed");
+
+        assertEquals("user-123", response.userId());
+
+        ArgumentCaptor<UserSignOffReason> captor =
+                ArgumentCaptor.forClass(UserSignOffReason.class);
+
+        verify(userSignOffReasonRepository).save(captor.capture());
+        assertEquals("No longer needed", captor.getValue().getReason());
+        verify(userRepository).delete(user);
+    }
+
+    @Test
+    void signOffUserDeletesUserWithoutSavingBlankReason() {
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+
+        userService.signOffUser("user-123", " ");
+
+        verify(userSignOffReasonRepository, never())
+                .save(any(UserSignOffReason.class));
+        verify(userRepository).delete(user);
+    }
+
+    @Test
+    void signOffUserDeletesUserWhenReasonIsNull() {
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(user));
+
+        userService.signOffUser("user-123", null);
+
+        verify(userSignOffReasonRepository, never())
+                .save(any(UserSignOffReason.class));
+        verify(userRepository).delete(user);
+    }
+
+    @Test
+    void signOffUserThrowsWhenUserDoesNotExist() {
+        when(userRepository.findById("missing")).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class,
+                () -> userService.signOffUser("missing", "reason"));
+
+        verify(userRepository, never()).delete(any(User.class));
+    }
+}
